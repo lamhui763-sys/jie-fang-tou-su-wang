@@ -1,0 +1,1125 @@
+<!doctype html>
+<html lang="zh-Hant-HK">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>街坊投訴王</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    background: #87b5d6; color: #fff; user-select: none; -webkit-user-select: none;
+    touch-action: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; touch-action: none; }
+
+  .plate {
+    background: rgba(18, 24, 30, 0.72); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 12px; backdrop-filter: blur(4px);
+  }
+
+  /* Quest HUD, top-left */
+  #quest {
+    position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 10px;
+    max-width: min(62vw, 340px); padding: 10px 14px 11px; z-index: 5; pointer-events: none;
+  }
+  #quest .q-title { font-size: 12px; letter-spacing: 0.14em; color: #ffb340; font-weight: 700; }
+  #quest .q-text { font-size: 16px; line-height: 1.45; margin-top: 2px; font-weight: 600; }
+  #quest .q-step { font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 3px; }
+
+  /* Minimap, top-right */
+  #map-wrap {
+    position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); right: 10px;
+    z-index: 5; padding: 6px; pointer-events: none;
+  }
+  #minimap { display: block; width: 118px; height: 74px; border-radius: 7px; }
+
+  /* Sound toggle under minimap */
+  #sound-btn {
+    position: fixed; top: calc(104px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 6;
+    min-height: 40px; padding: 8px 14px; font-size: 14px; font-weight: 700; color: #fff;
+    cursor: pointer; font-family: inherit;
+  }
+  #sound-btn:active { background: rgba(50, 62, 74, 0.85); }
+
+  /* Controls hint, bottom-center (desktop) */
+  #hint {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    padding: 6px 14px; font-size: 13px; color: rgba(255,255,255,0.92);
+    z-index: 4; pointer-events: none; white-space: nowrap;
+  }
+  @media (max-width: 700px) {
+    #hint { display: none; }
+    #quest { max-width: calc(100vw - 158px); padding: 8px 11px 9px; }
+    #quest .q-text { font-size: 14px; }
+    #start-card { padding: 20px 20px 18px; }
+    #start-card h1 { font-size: 29px; }
+  }
+
+  /* Joystick, bottom-left */
+  #joy-base {
+    position: fixed; left: 18px; z-index: 6; width: 118px; height: 118px; border-radius: 50%;
+    bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    background: rgba(18,24,30,0.45); border: 1.5px solid rgba(255,255,255,0.35);
+    touch-action: none;
+  }
+  #joy-knob {
+    position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+    background: rgba(255,255,255,0.85); transform: translate(-50%,-50%);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.35); pointer-events: none;
+  }
+  @media (min-width: 701px) and (pointer: fine) { #joy-base { opacity: 0.55; } }
+
+  /* Action buttons, bottom-right */
+  #actions {
+    position: fixed; right: 16px; z-index: 6; display: flex; flex-direction: column;
+    align-items: flex-end; gap: 10px;
+    bottom: calc(22px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+  }
+  .act-btn {
+    font-family: inherit; font-weight: 800; color: #1c242c; cursor: pointer;
+    border: none; border-radius: 999px; box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+  }
+  #talk-btn {
+    display: none; min-height: 58px; padding: 12px 26px; font-size: 19px; background: #ffb340;
+  }
+  #talk-btn.show { display: block; box-shadow: 0 0 0 3px rgba(255,179,64,0.45), 0 3px 10px rgba(0,0,0,0.35); }
+  #run-btn {
+    min-height: 46px; padding: 9px 20px; font-size: 15px; background: rgba(255,255,255,0.88);
+  }
+  #run-btn.on { background: #7fd08c; }
+
+  /* Dialogue box */
+  #dialogue {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 8;
+    bottom: calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+    width: min(640px, calc(100vw - 24px)); padding: 14px 18px 12px; display: none;
+    cursor: pointer;
+  }
+  #dialogue.show { display: block; }
+  #dlg-name { font-size: 14px; font-weight: 800; color: #ffb340; letter-spacing: 0.06em; }
+  #dlg-text { font-size: 19px; line-height: 1.55; margin: 4px 0 10px; min-height: 30px; }
+  #dlg-next {
+    font-family: inherit; font-size: 15px; font-weight: 800; color: #1c242c;
+    background: #ffb340; border: none; border-radius: 999px; min-height: 44px;
+    padding: 9px 24px; cursor: pointer; float: right;
+  }
+
+  /* Start card */
+  #start-card {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 10;
+    width: min(400px, calc(100vw - 36px)); padding: 26px 26px 22px; text-align: center;
+  }
+  #start-card h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 0.08em; }
+  #start-card .ver { font-size: 12px; color: rgba(255,255,255,0.7); letter-spacing: 0.2em; }
+  #start-card p { font-size: 15px; line-height: 1.65; color: rgba(255,255,255,0.92); margin: 14px 0 18px; }
+  #start-btn {
+    font-family: inherit; font-size: 19px; font-weight: 800; color: #1c242c;
+    background: #ffb340; border: none; border-radius: 999px; min-height: 54px;
+    padding: 12px 44px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+  }
+
+  /* Completion banner */
+  #done-banner {
+    position: fixed; left: 50%; top: 34%; transform: translate(-50%,-50%); z-index: 9;
+    width: min(420px, calc(100vw - 36px)); padding: 24px 26px 20px; text-align: center; display: none;
+  }
+  #done-banner.show { display: block; }
+  #done-banner .big { font-size: 30px; font-weight: 900; color: #ffb340; letter-spacing: 0.06em; }
+  #done-banner p { font-size: 15px; line-height: 1.6; margin: 10px 0 16px; color: rgba(255,255,255,0.94); }
+  #again-btn {
+    font-family: inherit; font-size: 16px; font-weight: 800; color: #1c242c;
+    background: #7fd08c; border: none; border-radius: 999px; min-height: 48px;
+    padding: 10px 32px; cursor: pointer;
+  }
+
+  #err-overlay {
+    position: fixed; left: 10px; right: 10px; top: 40%; z-index: 99; display: none;
+    background: rgba(120,20,20,0.92); color: #fff; padding: 14px 16px; border-radius: 10px;
+    font-size: 14px; line-height: 1.5; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="quest" class="plate">
+  <div class="q-title">任務</div>
+  <div class="q-text" id="quest-text">去同阿婆傾偈，睇下佢有咩需要幫手</div>
+  <div class="q-step" id="quest-step">第 1 步 / 共 3 步</div>
+</div>
+
+<div id="map-wrap" class="plate"><canvas id="minimap" width="236" height="148"></canvas></div>
+<button id="sound-btn" class="plate" type="button">聲音：開</button>
+
+<div id="hint" class="plate">WASD／方向鍵行路 · Shift 跑 · E 傾偈 · 拖動畫面轉視角</div>
+
+<div id="joy-base"><div id="joy-knob"></div></div>
+
+<div id="actions">
+  <button id="talk-btn" class="act-btn" type="button">傾偈</button>
+  <button id="run-btn" class="act-btn" type="button">跑：關</button>
+</div>
+
+<div id="dialogue" class="plate">
+  <div id="dlg-name">阿婆</div>
+  <div id="dlg-text"></div>
+  <button id="dlg-next" type="button">下一句</button>
+  <div style="clear:both"></div>
+</div>
+
+<div id="done-banner" class="plate">
+  <div class="big">任務完成！</div>
+  <p>阿婆攞返找少咗嘅十蚊，仲讚你好熱心。<br>街坊之間，有商有量，件事就咁解決咗。</p>
+  <button id="again-btn" type="button">再玩一次</button>
+</div>
+
+<div id="start-card" class="plate">
+  <div class="ver">v0.1</div>
+  <h1>街坊投訴王</h1>
+  <p>你係呢條街嘅街坊調解員。阿婆好似有啲嘢想搵你幫手——行過去同佢傾下啦。</p>
+  <button id="start-btn" type="button">開始</button>
+</div>
+
+<div id="err-overlay"></div>
+
+<script src="assets/three.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var errBox = document.getElementById("err-overlay");
+  function showErr(msg) {
+    errBox.style.display = "block";
+    errBox.textContent = "出咗啲問題：" + msg;
+  }
+  window.addEventListener("error", function (e) { showErr(e.message || "未知錯誤"); });
+  window.addEventListener("unhandledrejection", function (e) {
+    showErr((e.reason && e.reason.message) || "未知錯誤");
+  });
+
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* ---------- Renderer / scene / camera ---------- */
+  var container = document.getElementById("scene");
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8fc3e8);
+  scene.fog = new THREE.Fog(0xa8cbe8, 55, 130);
+
+  var camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
+
+  var hemi = new THREE.HemisphereLight(0xcfe6ff, 0x8a7a5f, 0.95);
+  scene.add(hemi);
+  var sun = new THREE.DirectionalLight(0xfff1d6, 2.1);
+  sun.position.set(18, 30, 12);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
+  sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
+  sun.shadow.camera.far = 80;
+  sun.shadow.bias = -0.0004;
+  scene.add(sun);
+  var fill = new THREE.DirectionalLight(0xbcd6ff, 0.35);
+  fill.position.set(-14, 12, -16);
+  scene.add(fill);
+
+  /* ---------- Helpers ---------- */
+  function mat(color, rough) {
+    return new THREE.MeshStandardMaterial({ color: color, roughness: rough == null ? 0.85 : rough, metalness: 0 });
+  }
+  function box(w, h, d, color, x, y, z, rough) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, rough));
+    m.position.set(x, y, z);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+    return m;
+  }
+  function canvasTexture(w, h, draw) {
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    draw(c.getContext("2d"), w, h);
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  /* ---------- Street ---------- */
+  // Ground base (grass-green edges far out, mostly hidden)
+  var base = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x7d9b6a, 1));
+  base.rotation.x = -Math.PI / 2; base.position.y = -0.05; base.receiveShadow = true;
+  scene.add(base);
+
+  // Road along X: z from -4 to 4
+  var roadTex = canvasTexture(256, 256, function (g, w, h) {
+    g.fillStyle = "#3c4147"; g.fillRect(0, 0, w, h);
+    for (var i = 0; i < 900; i++) {
+      g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.14)";
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+  });
+  roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
+  roadTex.repeat.set(14, 3);
+  var road = new THREE.Mesh(new THREE.PlaneGeometry(56, 8),
+    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.95 }));
+  road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
+  scene.add(road);
+
+  // Centre dashed line
+  for (var dx = -26; dx <= 26; dx += 3) {
+    var dash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.18), mat(0xf5d76e, 0.7));
+    dash.rotation.x = -Math.PI / 2; dash.position.set(dx, 0.012, 0);
+    dash.receiveShadow = true; scene.add(dash);
+  }
+  // Zebra crossing near x = -2
+  for (var zi = 0; zi < 6; zi++) {
+    var stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 7.2), mat(0xe8e8e8, 0.8));
+    stripe.rotation.x = -Math.PI / 2; stripe.position.set(-3.4 + zi * 0.95, 0.014, 0);
+    stripe.receiveShadow = true; scene.add(stripe);
+  }
+
+  // Sidewalks: z 4..8.6 and -8.6..-4, slightly raised
+  var walkTex = canvasTexture(256, 256, function (g, w, h) {
+    g.fillStyle = "#a9adb0"; g.fillRect(0, 0, w, h);
+    g.strokeStyle = "rgba(60,64,68,0.45)"; g.lineWidth = 3;
+    for (var i = 0; i <= 4; i++) {
+      g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, h); g.stroke();
+      g.beginPath(); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke();
+    }
+    for (var j = 0; j < 500; j++) {
+      g.fillStyle = "rgba(0,0,0,0.06)";
+      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+  });
+  walkTex.wrapS = walkTex.wrapT = THREE.RepeatWrapping;
+  walkTex.repeat.set(28, 2.3);
+  [6.3, -6.3].forEach(function (zc) {
+    var walk = new THREE.Mesh(new THREE.BoxGeometry(56, 0.14, 4.6),
+      new THREE.MeshStandardMaterial({ map: walkTex, roughness: 0.95 }));
+    walk.position.set(0, 0.07, zc);
+    walk.receiveShadow = true; walk.castShadow = false;
+    scene.add(walk);
+    // kerb edge paint
+    var kerb = new THREE.Mesh(new THREE.BoxGeometry(56, 0.15, 0.16), mat(0xd8d8d8, 0.9));
+    kerb.position.set(0, 0.075, zc > 0 ? 4.05 : -4.05);
+    kerb.receiveShadow = true; scene.add(kerb);
+  });
+  var WALK_Y = 0.14;
+
+  /* ---------- Buildings ---------- */
+  function buildingTexture(baseColor, signText, signBg) {
+    return canvasTexture(256, 512, function (g, w, h) {
+      g.fillStyle = baseColor; g.fillRect(0, 0, w, h);
+      // subtle grime streaks
+      for (var i = 0; i < 26; i++) {
+        g.fillStyle = "rgba(0,0,0,0.05)";
+        g.fillRect(Math.random() * w, 0, 3 + Math.random() * 6, h);
+      }
+      // windows grid (upper floors)
+      for (var row = 0; row < 5; row++) {
+        for (var col = 0; col < 4; col++) {
+          var wx = 22 + col * 58, wy = 26 + row * 62;
+          var lit = Math.random() > 0.72;
+          g.fillStyle = lit ? "#ffe9b0" : "#33506b";
+          g.fillRect(wx, wy, 38, 44);
+          g.strokeStyle = "rgba(255,255,255,0.75)"; g.lineWidth = 3;
+          g.strokeRect(wx, wy, 38, 44);
+          g.beginPath(); g.moveTo(wx + 19, wy); g.lineTo(wx + 19, wy + 44); g.stroke();
+        }
+      }
+      // shopfront
+      g.fillStyle = signBg; g.fillRect(0, h - 118, w, 46);
+      g.fillStyle = "#ffffff";
+      g.font = "bold 34px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(signText, w / 2, h - 94);
+      g.fillStyle = "#2c3e4c"; g.fillRect(14, h - 66, w - 28, 62);
+      g.fillStyle = "rgba(160,205,235,0.55)";
+      g.fillRect(22, h - 60, 60, 50); g.fillRect(96, h - 60, 60, 50); g.fillRect(170, h - 60, 60, 50);
+    });
+  }
+  var shops = [
+    { sign: "麵包店", bg: "#b5651d", wall: "#e3c39a" },
+    { sign: "五金舖", bg: "#546e7a", wall: "#b9c6cc" },
+    { sign: "新鮮蔬菜", bg: "#2e7d5b", wall: "#cfe0d2" },
+    { sign: "茶餐廳", bg: "#a63d40", wall: "#e8cfc0" },
+    { sign: "藥房", bg: "#3d6e9e", wall: "#c9d8e8" },
+    { sign: "文具店", bg: "#7a5fa0", wall: "#ddd2ea" },
+    { sign: "洗衣店", bg: "#2a9d8f", wall: "#cde8e2" },
+    { sign: "士多", bg: "#c98a1b", wall: "#eee0bc" }
+  ];
+  var colliders = []; // {x,z,r} circles
+  var boxColliders = []; // {minX,maxX,minZ,maxZ}
+
+  function addBuilding(x, z, w, hgt, shop, faceSouth) {
+    var tex = buildingTexture(shop.wall, shop.sign, shop.bg);
+    var side = mat(new THREE.Color(shop.wall).multiplyScalar(0.88).getHex(), 0.95);
+    var front = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+    var mats = faceSouth
+      ? [side, side, side, side, side, front]   // front faces -z
+      : [side, side, side, side, front, side];  // front faces +z
+    var b = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, 5), mats);
+    b.position.set(x, hgt / 2, z);
+    b.castShadow = true; b.receiveShadow = true;
+    scene.add(b);
+    // rooftop water tank / AC boxes
+    box(1.1, 0.8, 1.1, 0x9aa4ab, x + w / 4, hgt + 0.4, z, 0.8);
+    box(0.8, 0.6, 0.8, 0xb8bfc4, x - w / 4, hgt + 0.3, z + 0.6, 0.8);
+  }
+  // North side (z = +11.1, fronts face -z toward street)
+  var northX = [-19.5, -13, -6.5, 0, 6.5, 13, 19.5];
+  northX.forEach(function (x, i) {
+    addBuilding(x, 11.1, 6.2, 11 + (i % 3) * 2.2, shops[i % shops.length], true);
+  });
+  // South side (z = -11.1, fronts face +z)
+  northX.forEach(function (x, i) {
+    addBuilding(x + 3.2, -11.1, 6.2, 10 + ((i + 1) % 3) * 2.4, shops[(i + 3) % shops.length], false);
+  });
+  // Distant silhouettes at street ends + behind, in haze
+  [[-34, 6, 16], [-36, -8, 20], [34, 8, 18], [36, -6, 15], [-14, 26, 24], [10, 28, 20], [-8, -27, 22], [16, -26, 18]]
+    .forEach(function (p) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(9, p[2], 9), mat(0x9db8cc, 1));
+      m.position.set(p[0], p[2] / 2, p[1]);
+      scene.add(m);
+    });
+
+  /* ---------- Street lamps & trees ---------- */
+  function lamp(x, z, flip) {
+    var g = new THREE.Group();
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.6, 10), mat(0x3f4a52, 0.6));
+    pole.position.y = 2.3; pole.castShadow = true; g.add(pole);
+    var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8), mat(0x3f4a52, 0.6));
+    arm.rotation.x = Math.PI / 2; arm.position.set(0, 4.55, flip * 0.7); arm.castShadow = true; g.add(arm);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfff3cf, emissive: 0xffdf9e, emissiveIntensity: 0.55, roughness: 0.4 }));
+    head.position.set(0, 4.5, flip * 1.4); g.add(head);
+    g.position.set(x, WALK_Y, z);
+    scene.add(g);
+    colliders.push({ x: x, z: z, r: 0.32 });
+  }
+  [-18, -9, 0, 9, 18].forEach(function (x) { lamp(x, 4.55, -1); });
+  [-13.5, -4.5, 4.5, 13.5].forEach(function (x) { lamp(x, -4.55, 1); });
+
+  function tree(x, z) {
+    var g = new THREE.Group();
+    var planter = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.5, 12), mat(0x8a6f55, 0.95));
+    planter.position.y = 0.25; planter.castShadow = true; planter.receiveShadow = true; g.add(planter);
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 1.7, 8), mat(0x6b4a2f, 1));
+    trunk.position.y = 1.3; trunk.castShadow = true; g.add(trunk);
+    [[0, 2.6, 0, 0.95], [0.55, 2.25, 0.2, 0.65], [-0.5, 2.3, -0.15, 0.7], [0.1, 3.05, -0.3, 0.6]]
+      .forEach(function (s) {
+        var leaf = new THREE.Mesh(new THREE.SphereGeometry(s[3], 14, 10), mat(0x4e8a4a, 1));
+        leaf.position.set(s[0], s[1], s[2]); leaf.castShadow = true; g.add(leaf);
+      });
+    g.position.set(x, WALK_Y, z);
+    scene.add(g);
+    colliders.push({ x: x, z: z, r: 0.75 });
+  }
+  tree(-15, 7.7); tree(-11.5, -7.7); tree(11, 7.7); tree(15.5, -7.7); tree(2.5, -7.7); tree(-19, -7.7);
+
+  // Clouds drifting (the moving element)
+  var clouds = [];
+  for (var ci = 0; ci < 7; ci++) {
+    var cg = new THREE.Group();
+    var cm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.88 });
+    [[0, 0, 0, 2.2], [1.8, -0.3, 0.4, 1.5], [-1.7, -0.2, -0.3, 1.4], [0.6, 0.5, -0.5, 1.3]].forEach(function (s) {
+      var puff = new THREE.Mesh(new THREE.SphereGeometry(s[3], 12, 9), cm);
+      puff.position.set(s[0], s[1], s[2]); puff.scale.y = 0.55; cg.add(puff);
+    });
+    cg.position.set(-45 + ci * 15 + Math.random() * 6, 26 + Math.random() * 7, -28 + Math.random() * 40);
+    scene.add(cg);
+    clouds.push(cg);
+  }
+
+  /* ---------- Vegetable stall ---------- */
+  var STALL_X = 6.5, STALL_Z = 6.6;
+  (function buildStall() {
+    var g = new THREE.Group();
+    // counter
+    var counter = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.95, 1.15), mat(0x7a5c3e, 0.9));
+    counter.position.set(0, 0.48, 0); counter.castShadow = true; counter.receiveShadow = true; g.add(counter);
+    var top = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.09, 1.45), mat(0x9c7a52, 0.85));
+    top.position.set(0, 1.0, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
+    // sloped display board
+    var board = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.07, 0.95), mat(0x2e7d5b, 0.8));
+    board.position.set(0, 1.14, -0.28); board.rotation.x = 0.32; board.castShadow = true; g.add(board);
+    // posts + striped awning
+    [[-2.15, -0.75], [2.15, -0.75], [-2.15, 0.85], [2.15, 0.85]].forEach(function (p) {
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.7, 8), mat(0x5a4632, 0.8));
+      post.position.set(p[0], 1.35, p[1]); post.castShadow = true; g.add(post);
+    });
+    var awnTex = canvasTexture(256, 128, function (ctx, w, h) {
+      for (var i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 ? "#f2ede2" : "#2e7d5b";
+        ctx.fillRect(i * 32, 0, 32, h);
+      }
+    });
+    awnTex.wrapS = THREE.RepeatWrapping;
+    var awning = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.06, 2.5),
+      new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.85 }));
+    awning.position.set(0, 2.78, 0.05); awning.rotation.x = 0.16;
+    awning.castShadow = true; g.add(awning);
+    // sign board
+    var signTex = canvasTexture(512, 96, function (ctx, w, h) {
+      ctx.fillStyle = "#1f5c40"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#ffe9b0";
+      ctx.font = "bold 54px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("強記菜檔", w / 2, h / 2 + 2);
+    });
+    var sign = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.62, 0.08),
+      [mat(0x1f5c40), mat(0x1f5c40), mat(0x1f5c40), mat(0x1f5c40),
+       new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), mat(0x1f5c40)]);
+    sign.position.set(0, 2.32, -0.82); sign.castShadow = true; g.add(sign);
+
+    // vegetables on the sloped board: rows of produce
+    var vegRows = [
+      { color: 0x7fb069, r: 0.15 },  // cabbages
+      { color: 0xd64545, r: 0.11 },  // tomatoes
+      { color: 0xf2a03d, r: 0.11 },  // oranges
+      { color: 0x4e8a4a, r: 0.14 }   // leafy greens
+    ];
+    vegRows.forEach(function (row, ri) {
+      for (var vi = 0; vi < 7; vi++) {
+        var v = new THREE.Mesh(new THREE.SphereGeometry(row.r, 10, 8), mat(row.color, 0.75));
+        v.position.set(-1.85 + vi * 0.62 + (ri % 2) * 0.18, 1.24 + ri * 0.055, -0.52 + ri * 0.24);
+        v.scale.y = 0.85; v.castShadow = true; g.add(v);
+      }
+    });
+    // crates beside the stall
+    [[-2.85, -0.3, 0xe07b39], [-2.85, 0.55, 0x7fb069], [2.85, -0.2, 0xd64545]].forEach(function (c) {
+      var crate = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.42, 0.78), mat(0xb08954, 0.95));
+      crate.position.set(c[0], 0.21, c[1]); crate.castShadow = true; crate.receiveShadow = true; g.add(crate);
+      for (var k = 0; k < 5; k++) {
+        var item = new THREE.Mesh(new THREE.SphereGeometry(0.13, 9, 7), mat(c[2], 0.8));
+        item.position.set(c[0] - 0.22 + (k % 3) * 0.22, 0.48, c[1] - 0.14 + Math.floor(k / 3) * 0.28);
+        item.castShadow = true; g.add(item);
+      }
+    });
+    // scale on counter
+    var scaleBase = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.3), mat(0xc0c6cb, 0.4));
+    scaleBase.position.set(1.75, 1.2, 0.35); scaleBase.castShadow = true; g.add(scaleBase);
+    var pan = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.05, 14), mat(0xd8dde1, 0.35));
+    pan.position.set(1.75, 1.42, 0.35); pan.castShadow = true; g.add(pan);
+
+    g.position.set(STALL_X, WALK_Y, STALL_Z);
+    scene.add(g);
+    boxColliders.push({ minX: STALL_X - 2.35, maxX: STALL_X + 2.35, minZ: STALL_Z - 0.85, maxZ: STALL_Z + 0.75 });
+    colliders.push({ x: STALL_X - 2.85, z: STALL_Z - 0.3, r: 0.62 });
+    colliders.push({ x: STALL_X - 2.85, z: STALL_Z + 0.55, r: 0.62 });
+    colliders.push({ x: STALL_X + 2.85, z: STALL_Z - 0.2, r: 0.62 });
+  })();
+
+  /* ---------- People ---------- */
+  function makePerson(opts) {
+    // opts: skin, shirt, pants, hair, hairStyle('short'|'bun'|'cap'), apron(bool), scale
+    var g = new THREE.Group();
+    var s = opts.scale || 1;
+    var skin = mat(opts.skin, 0.65), shirt = mat(opts.shirt, 0.85),
+        pants = mat(opts.pants, 0.9), hairM = mat(opts.hair, 0.9);
+
+    function limb(r, len, material) {
+      var pivot = new THREE.Group();
+      var seg = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, len, 10), material);
+      seg.position.y = -len / 2; seg.castShadow = true;
+      pivot.add(seg);
+      return pivot;
+    }
+    // legs
+    var legL = limb(0.085, 0.78, pants); legL.position.set(-0.13, 0.82, 0); g.add(legL);
+    var legR = limb(0.085, 0.78, pants); legR.position.set(0.13, 0.82, 0); g.add(legR);
+    [legL, legR].forEach(function (leg) {
+      var shoe = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.26), mat(0x333a40, 0.8));
+      shoe.position.set(0, -0.78, 0.05); shoe.castShadow = true; leg.add(shoe);
+    });
+    // torso: slightly tapered cylinder + shoulders sphere squashed
+    var torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.26, 0.68, 14), shirt);
+    torso.position.y = 1.16; torso.castShadow = true; g.add(torso);
+    var shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), shirt);
+    shoulders.position.y = 1.47; shoulders.scale.set(1.25, 0.62, 0.95); shoulders.castShadow = true; g.add(shoulders);
+    if (opts.apron) {
+      var apron = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.05), mat(0xe07b39, 0.85));
+      apron.position.set(0, 1.12, 0.24); apron.castShadow = true; g.add(apron);
+    }
+    // arms
+    var armL = limb(0.07, 0.66, shirt); armL.position.set(-0.32, 1.44, 0); g.add(armL);
+    var armR = limb(0.07, 0.66, shirt); armR.position.set(0.32, 1.44, 0); g.add(armR);
+    [armL, armR].forEach(function (arm) {
+      var hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), skin);
+      hand.position.y = -0.68; hand.castShadow = true; arm.add(hand);
+      arm.rotation.z = arm === armL ? 0.1 : -0.1;
+    });
+    // head
+    var head = new THREE.Group(); head.position.y = 1.72; g.add(head);
+    var skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14), skin);
+    skull.scale.y = 1.12; skull.castShadow = true; head.add(skull);
+    // simple face: eyes + smile
+    [-0.075, 0.075].forEach(function (ex) {
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), mat(0x222222, 0.5));
+      eye.position.set(ex, 0.03, 0.195); head.add(eye);
+    });
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), skin);
+    nose.position.set(0, -0.03, 0.21); head.add(nose);
+    if (opts.hairStyle === "bun") {
+      var cap = new THREE.Mesh(new THREE.SphereGeometry(0.225, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM);
+      cap.position.y = 0.035; cap.scale.y = 1.1; cap.castShadow = true; head.add(cap);
+      var bun = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 9), hairM);
+      bun.position.set(0, 0.17, -0.16); bun.castShadow = true; head.add(bun);
+      // glasses
+      [-0.085, 0.085].forEach(function (ex) {
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.008, 6, 18), mat(0x444444, 0.4));
+        ring.position.set(ex, 0.03, 0.2); head.add(ring);
+      });
+    } else if (opts.hairStyle === "cap") {
+      var capTop = new THREE.Mesh(new THREE.SphereGeometry(0.225, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mat(0x2e7d5b, 0.85));
+      capTop.position.y = 0.04; capTop.castShadow = true; head.add(capTop);
+      var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.025, 14, 1, false, -Math.PI / 2.4, Math.PI / 1.2), mat(0x256a4c, 0.85));
+      brim.position.set(0, 0.09, 0.14); brim.rotation.x = 0.12; head.add(brim);
+      var hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.215, 14, 10, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.3), hairM);
+      hairBack.position.y = 0.02; head.add(hairBack);
+    } else {
+      var hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.222, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hairM);
+      hairTop.position.y = 0.045; hairTop.scale.y = 1.08; hairTop.castShadow = true; head.add(hairTop);
+    }
+    g.scale.setScalar(s);
+    return { group: g, legL: legL, legR: legR, armL: armL, armR: armR, head: head };
+  }
+
+  function nameplate(text) {
+    var tex = canvasTexture(256, 80, function (g, w, h) {
+      g.fillStyle = "rgba(16,22,28,0.78)";
+      var r = 26;
+      g.beginPath();
+      g.moveTo(28 + r, 8); g.lineTo(w - 28 - r, 8); g.quadraticCurveTo(w - 28, 8, w - 28, 8 + r);
+      g.lineTo(w - 28, h - 8 - r); g.quadraticCurveTo(w - 28, h - 8, w - 28 - r, h - 8);
+      g.lineTo(28 + r, h - 8); g.quadraticCurveTo(28, h - 8, 28, h - 8 - r);
+      g.lineTo(28, 8 + r); g.quadraticCurveTo(28, 8, 28 + r, 8); g.fill();
+      g.fillStyle = "#ffffff";
+      g.font = "bold 40px 'PingFang HK','Microsoft JhengHei',sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, w / 2, h / 2 + 2);
+    });
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(1.35, 0.42, 1);
+    return sp;
+  }
+  function questMark() {
+    var tex = canvasTexture(128, 128, function (g, w, h) {
+      g.fillStyle = "#ffb340";
+      g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 7; g.strokeStyle = "#ffffff"; g.stroke();
+      g.fillStyle = "#1c242c";
+      g.font = "900 72px sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("!", 64, 68);
+    });
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    sp.scale.set(0.55, 0.55, 1);
+    return sp;
+  }
+
+  // Player
+  var player = makePerson({ skin: 0xf2c49b, shirt: 0x1f7a8c, pants: 0x33415c, hair: 0x22252a, hairStyle: "short" });
+  player.group.position.set(-9, WALK_Y, 5.2);
+  player.group.rotation.y = Math.PI / 2; // face +x
+  scene.add(player.group);
+  var playerPlate = nameplate("你");
+  playerPlate.position.y = 2.35;
+  player.group.add(playerPlate);
+
+  // Granny
+  var granny = makePerson({ skin: 0xf0c8a8, shirt: 0x8e6bbf, pants: 0x5b4a68, hair: 0xd9d9d9, hairStyle: "bun", scale: 0.92 });
+  granny.group.position.set(-6.5, WALK_Y, 5.2);
+  granny.group.rotation.y = -Math.PI / 2 + 0.35; // face player / street
+  scene.add(granny.group);
+  var grannyPlate = nameplate("阿婆");
+  grannyPlate.position.y = 2.5;
+  granny.group.add(grannyPlate);
+  // shopping bag in her hand
+  var bag = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.38, 0.16), mat(0xd64545, 0.85));
+  bag.position.set(0, -0.92, 0.05); bag.castShadow = true;
+  granny.armL.add(bag);
+  var bagVeg = new THREE.Mesh(new THREE.SphereGeometry(0.13, 9, 7), mat(0x7fb069, 0.8));
+  bagVeg.position.set(0, -0.7, 0.05); granny.armL.add(bagVeg);
+
+  // Ah Keung behind the stall
+  var keung = makePerson({ skin: 0xe8b088, shirt: 0xf2ede2, pants: 0x4a4a52, hair: 0x1c1c1c, hairStyle: "cap", apron: true });
+  keung.group.position.set(STALL_X, WALK_Y, STALL_Z + 1.35);
+  keung.group.rotation.y = Math.PI; // face -z toward customers
+  scene.add(keung.group);
+  var keungPlate = nameplate("阿強");
+  keungPlate.position.y = 2.35;
+  keung.group.add(keungPlate);
+
+  var mark = questMark();
+  scene.add(mark);
+
+  var npcs = [
+    { id: "granny", name: "阿婆", person: granny, pos: granny.group.position, pitch: 1.15 },
+    { id: "keung", name: "阿強", person: keung, pos: keung.group.position, pitch: 0.85 }
+  ];
+  npcs.forEach(function (n) { colliders.push({ x: n.pos.x, z: n.pos.z, r: 0.55, npc: n.id }); });
+
+  /* ---------- Quest & dialogue ---------- */
+  // stage 0: talk to granny · 1: talk to keung · 2: return to granny · 3: done
+  var stage = 0;
+  var questText = document.getElementById("quest-text");
+  var questStep = document.getElementById("quest-step");
+  var QUESTS = [
+    { text: "去同阿婆傾偈，睇下佢有咩需要幫手", step: "第 1 步 / 共 3 步", target: "granny" },
+    { text: "去菜檔問阿強，係咪找少咗十蚊俾阿婆", step: "第 2 步 / 共 3 步", target: "keung" },
+    { text: "返去覆阿婆，將十蚊俾返佢", step: "第 3 步 / 共 3 步", target: "granny" },
+    { text: "任務完成，多謝你幫街坊解決問題！", step: "完成", target: null }
+  ];
+  function setStage(s) {
+    stage = s;
+    questText.textContent = QUESTS[s].text;
+    questStep.textContent = QUESTS[s].step;
+  }
+
+  var SCRIPTS = {
+    granny_0: [
+      { who: "阿婆", pitch: 1.15, text: "後生仔，唔該你幫下我啦。" },
+      { who: "阿婆", pitch: 1.15, text: "我啱啱喺前面個菜檔買餸，阿強找錢嗰陣，好似找少咗十蚊。" },
+      { who: "阿婆", pitch: 1.15, text: "我眼花花，唔敢肯定。你可唔可以幫我去問下佢？" },
+      { who: "你", pitch: 1.0, text: "好呀婆婆，你喺度等我一陣，我去幫你問下。" }
+    ],
+    keung_1: [
+      { who: "你", pitch: 1.0, text: "強哥，婆婆話啱啱買餸，你好似找少咗十蚊俾佢，你睇下係咪計錯咗？" },
+      { who: "阿強", pitch: 0.85, text: "係咩？等我睇下……哎呀，真係我計錯數，唔好意思！" },
+      { who: "阿強", pitch: 0.85, text: "呢度十蚊，唔該你幫我俾返婆婆，同佢講聲對唔住。" },
+      { who: "你", pitch: 1.0, text: "好，冇問題，我而家拎過去俾佢。" }
+    ],
+    granny_2: [
+      { who: "你", pitch: 1.0, text: "婆婆，阿強話真係計錯咗，呢度十蚊俾返你，佢仲叫我同你講聲對唔住。" },
+      { who: "阿婆", pitch: 1.15, text: "哎呀，唔該晒你呀後生仔！阿強都係老實人，計錯數啫。" },
+      { who: "阿婆", pitch: 1.15, text: "街坊之間，有商有量就最好啦。" }
+    ],
+    keung_0: [{ who: "阿強", pitch: 0.85, text: "想買啲咩菜呀？今日啲菜心好靚，慢慢揀啦。" }],
+    granny_1: [{ who: "阿婆", pitch: 1.15, text: "唔該你呀，個菜檔就喺前面，行前少少就到。" }],
+    keung_2: [{ who: "阿強", pitch: 0.85, text: "唔該你幫我俾返婆婆呀，同佢講聲唔好意思。" }],
+    granny_3: [{ who: "阿婆", pitch: 1.15, text: "今日啲菜好新鮮呀，今晚煲個湯先。" }],
+    keung_3: [{ who: "阿強", pitch: 0.85, text: "多謝你幫手呀！得閒嚟買餸，我俾多兩條蔥你。" }]
+  };
+
+  /* ---------- TTS (browser, zh-HK) ---------- */
+  var soundOn = true;
+  var soundBtn = document.getElementById("sound-btn");
+  function pickVoice() {
+    if (!("speechSynthesis" in window)) return null;
+    var voices = window.speechSynthesis.getVoices();
+    var i;
+    for (i = 0; i < voices.length; i++) if (/^yue/i.test(voices[i].lang)) return voices[i];
+    for (i = 0; i < voices.length; i++) if (/zh[-_]HK/i.test(voices[i].lang)) return voices[i];
+    for (i = 0; i < voices.length; i++) if (/^zh/i.test(voices[i].lang)) return voices[i];
+    return null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = function () { window.speechSynthesis.getVoices(); };
+  }
+  function speak(text, pitch) {
+    if (!soundOn || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-HK";
+      var v = pickVoice();
+      if (v) u.voice = v;
+      u.rate = 0.95;
+      u.pitch = pitch || 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* TTS is optional */ }
+  }
+  soundBtn.addEventListener("click", function () {
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? "聲音：開" : "聲音：關";
+    if (!soundOn && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+
+  /* ---------- Dialogue UI ---------- */
+  var dlg = document.getElementById("dialogue");
+  var dlgName = document.getElementById("dlg-name");
+  var dlgText = document.getElementById("dlg-text");
+  var dlgNext = document.getElementById("dlg-next");
+  var talkBtn = document.getElementById("talk-btn");
+  var doneBanner = document.getElementById("done-banner");
+  var dialogue = null; // {lines, idx, npcId, stageAtStart}
+
+  function startDialogue(npc) {
+    var key = npc.id + "_" + stage;
+    var lines = SCRIPTS[key] || SCRIPTS[npc.id + "_3"];
+    dialogue = { lines: lines, idx: 0, npcId: npc.id, stageAtStart: stage };
+    dlg.classList.add("show");
+    talkBtn.classList.remove("show");
+    // face each other
+    var p = player.group.position;
+    npc.person.group.rotation.y = Math.atan2(p.x - npc.pos.x, p.z - npc.pos.z);
+    player.group.rotation.y = Math.atan2(npc.pos.x - p.x, npc.pos.z - p.z);
+    showLine();
+  }
+  function showLine() {
+    var line = dialogue.lines[dialogue.idx];
+    dlgName.textContent = line.who;
+    dlgText.textContent = line.text;
+    dlgNext.textContent = dialogue.idx >= dialogue.lines.length - 1 ? "講完" : "下一句";
+    speak(line.text, line.pitch);
+  }
+  function advanceDialogue() {
+    if (!dialogue) return;
+    dialogue.idx++;
+    if (dialogue.idx < dialogue.lines.length) { showLine(); return; }
+    var finished = dialogue;
+    dialogue = null;
+    dlg.classList.remove("show");
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    // quest progression
+    if (finished.npcId === "granny" && finished.stageAtStart === 0) setStage(1);
+    else if (finished.npcId === "keung" && finished.stageAtStart === 1) setStage(2);
+    else if (finished.npcId === "granny" && finished.stageAtStart === 2) {
+      setStage(3);
+      doneBanner.classList.add("show");
+    }
+  }
+  dlgNext.addEventListener("click", function (e) { e.stopPropagation(); advanceDialogue(); });
+  dlg.addEventListener("click", advanceDialogue);
+
+  document.getElementById("again-btn").addEventListener("click", function () {
+    doneBanner.classList.remove("show");
+    setStage(0);
+    player.group.position.set(-9, WALK_Y, 5.2);
+    player.group.rotation.y = Math.PI / 2;
+    camYaw = Math.PI / 2;
+    granny.group.rotation.y = -Math.PI / 2 + 0.35;
+    keung.group.rotation.y = Math.PI;
+  });
+
+  /* ---------- Input ---------- */
+  var started = false;
+  document.getElementById("start-btn").addEventListener("click", function () {
+    started = true;
+    document.getElementById("start-card").style.display = "none";
+    // warm up TTS inside the user gesture
+    if ("speechSynthesis" in window) window.speechSynthesis.getVoices();
+  });
+
+  var keys = {};
+  var stepTimer = 0, stepDir = { x: 0, z: 0 };
+  window.addEventListener("keydown", function (e) {
+    var k = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) >= 0) e.preventDefault();
+    if (!keys[k]) {
+      // a fresh tap steps for a short while, so single presses still move
+      var d = keyVector(k);
+      if (d) { stepDir = d; stepTimer = 0.42; }
+    }
+    keys[k] = true;
+    if (k === "e" || k === " ") {
+      if (dialogue) advanceDialogue();
+      else if (started && nearNpc) startDialogue(nearNpc);
+    }
+  });
+  window.addEventListener("keyup", function (e) { keys[e.key.toLowerCase()] = false; });
+  function keyVector(k) {
+    if (k === "w" || k === "arrowup") return { x: 0, z: -1 };
+    if (k === "s" || k === "arrowdown") return { x: 0, z: 1 };
+    if (k === "a" || k === "arrowleft") return { x: -1, z: 0 };
+    if (k === "d" || k === "arrowright") return { x: 1, z: 0 };
+    return null;
+  }
+  function keyboardVector() {
+    var x = 0, z = 0;
+    if (keys["w"] || keys["arrowup"]) z -= 1;
+    if (keys["s"] || keys["arrowdown"]) z += 1;
+    if (keys["a"] || keys["arrowleft"]) x -= 1;
+    if (keys["d"] || keys["arrowright"]) x += 1;
+    if (x === 0 && z === 0 && stepTimer > 0) { x = stepDir.x; z = stepDir.z; }
+    var len = Math.hypot(x, z);
+    if (len > 0) { x /= len; z /= len; }
+    return { x: x, z: z, mag: len > 0 ? 1 : 0 };
+  }
+
+  // Joystick
+  var joyBase = document.getElementById("joy-base");
+  var joyKnob = document.getElementById("joy-knob");
+  var joy = { active: false, id: null, x: 0, z: 0, mag: 0 };
+  function joyMove(e) {
+    var r = joyBase.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    var dx = e.clientX - cx, dy = e.clientY - cy;
+    var max = r.width / 2 - 8;
+    var len = Math.hypot(dx, dy);
+    if (len > max) { dx = dx / len * max; dy = dy / len * max; len = max; }
+    joyKnob.style.transform = "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px))";
+    joy.x = dx / max; joy.z = dy / max;
+    joy.mag = Math.min(1, len / max);
+    if (joy.mag < 0.14) { joy.x = 0; joy.z = 0; joy.mag = 0; }
+  }
+  joyBase.addEventListener("pointerdown", function (e) {
+    joy.active = true; joy.id = e.pointerId;
+    joyBase.setPointerCapture(e.pointerId);
+    joyMove(e); e.preventDefault();
+  });
+  joyBase.addEventListener("pointermove", function (e) {
+    if (joy.active && e.pointerId === joy.id) joyMove(e);
+  });
+  function joyEnd(e) {
+    if (e.pointerId !== joy.id) return;
+    joy.active = false; joy.x = 0; joy.z = 0; joy.mag = 0;
+    joyKnob.style.transform = "translate(-50%,-50%)";
+  }
+  joyBase.addEventListener("pointerup", joyEnd);
+  joyBase.addEventListener("pointercancel", joyEnd);
+
+  // Run toggle (touch) — Shift also works
+  var runToggle = false;
+  var runBtn = document.getElementById("run-btn");
+  runBtn.addEventListener("click", function () {
+    runToggle = !runToggle;
+    runBtn.textContent = runToggle ? "跑：開" : "跑：關";
+    runBtn.classList.toggle("on", runToggle);
+  });
+
+  talkBtn.addEventListener("click", function () {
+    if (started && !dialogue && nearNpc) startDialogue(nearNpc);
+  });
+
+  // Camera orbit by dragging the canvas; wheel zooms
+  var camYaw = Math.PI / 2; // looking toward +x, down the street
+  var camPitch = 0.38;
+  var camDist = window.innerWidth < window.innerHeight ? 9.6 : 7.6;
+  var dragging = false, dragId = null, lastX = 0, lastY = 0;
+  var canvas = renderer.domElement;
+  canvas.addEventListener("pointerdown", function (e) {
+    dragging = true; dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!dragging || e.pointerId !== dragId) return;
+    camYaw -= (e.clientX - lastX) * 0.005;
+    camPitch += (e.clientY - lastY) * 0.004;
+    camPitch = Math.max(0.12, Math.min(1.05, camPitch));
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  function dragEnd(e) { if (e.pointerId === dragId) dragging = false; }
+  canvas.addEventListener("pointerup", dragEnd);
+  canvas.addEventListener("pointercancel", dragEnd);
+  canvas.addEventListener("wheel", function (e) {
+    camDist = Math.max(5.5, Math.min(13, camDist + e.deltaY * 0.01));
+  }, { passive: true });
+
+  /* ---------- Movement & collision ---------- */
+  var nearNpc = null;
+  var walkPhase = 0;
+  var heading = Math.PI / 2;
+
+  function collide(pos) {
+    pos.x = Math.max(-21, Math.min(21, pos.x));
+    pos.z = Math.max(-7.9, Math.min(7.9, pos.z));
+    var i, c, dx, dz, d, min;
+    for (i = 0; i < colliders.length; i++) {
+      c = colliders[i];
+      dx = pos.x - c.x; dz = pos.z - c.z;
+      d = Math.hypot(dx, dz); min = c.r + 0.34;
+      if (d > 0.0001 && d < min) {
+        pos.x = c.x + dx / d * min;
+        pos.z = c.z + dz / d * min;
+      }
+    }
+    for (i = 0; i < boxColliders.length; i++) {
+      var b = boxColliders[i], r = 0.34;
+      var nx = Math.max(b.minX, Math.min(b.maxX, pos.x));
+      var nz = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
+      dx = pos.x - nx; dz = pos.z - nz;
+      d = Math.hypot(dx, dz);
+      if (d < r) {
+        if (d > 0.0001) { pos.x = nx + dx / d * r; pos.z = nz + dz / d * r; }
+        else pos.z = b.minZ - r; // inside: push out the front
+      }
+    }
+    pos.y = Math.abs(pos.z) > 4 ? WALK_Y : 0;
+  }
+
+  function animatePerson(p, speed, dt, t) {
+    if (speed > 0.15) {
+      walkPhase += dt * (4.5 + speed * 1.6);
+      var swing = Math.sin(walkPhase) * Math.min(0.75, 0.3 + speed * 0.12);
+      p.legL.rotation.x = swing; p.legR.rotation.x = -swing;
+      p.armL.rotation.x = -swing * 0.8; p.armR.rotation.x = swing * 0.8;
+      p.group.position.y += Math.abs(Math.sin(walkPhase)) * 0.045;
+    } else {
+      p.legL.rotation.x *= 0.85; p.legR.rotation.x *= 0.85;
+      p.armL.rotation.x = Math.sin(t * 1.4) * 0.05;
+      p.armR.rotation.x = -Math.sin(t * 1.4) * 0.05;
+    }
+  }
+
+  /* ---------- Minimap ---------- */
+  var mapCtx = document.getElementById("minimap").getContext("2d");
+  function drawMinimap(t) {
+    var W = 236, H = 148;
+    // world x[-23,23] z[-10,10] -> map
+    function mx(x) { return (x + 23) / 46 * W; }
+    function mz(z) { return (10 - z) / 20 * H; }
+    mapCtx.fillStyle = "#5d7a52"; mapCtx.fillRect(0, 0, W, H);
+    mapCtx.fillStyle = "#9aa0a3";
+    mapCtx.fillRect(0, mz(8.6), W, mz(4) - mz(8.6));
+    mapCtx.fillRect(0, mz(-4), W, mz(-8.6) - mz(-4));
+    mapCtx.fillStyle = "#3c4147"; mapCtx.fillRect(0, mz(4), W, mz(-4) - mz(4));
+    mapCtx.strokeStyle = "#f5d76e"; mapCtx.setLineDash([6, 5]); mapCtx.lineWidth = 2;
+    mapCtx.beginPath(); mapCtx.moveTo(0, mz(0)); mapCtx.lineTo(W, mz(0)); mapCtx.stroke();
+    mapCtx.setLineDash([]);
+    mapCtx.fillStyle = "#8a6f55";
+    mapCtx.fillRect(mx(-23), 0, W, mz(8.6));
+    mapCtx.fillRect(mx(-23), mz(-8.6), W, H - mz(-8.6));
+    // stall
+    mapCtx.fillStyle = "#2e7d5b";
+    mapCtx.fillRect(mx(STALL_X - 2.4), mz(STALL_Z + 1), mx(STALL_X + 2.4) - mx(STALL_X - 2.4), mz(STALL_Z - 1) - mz(STALL_Z + 1));
+    function dot(x, z, color, r) {
+      mapCtx.fillStyle = color;
+      mapCtx.beginPath(); mapCtx.arc(mx(x), mz(z), r, 0, Math.PI * 2); mapCtx.fill();
+      mapCtx.lineWidth = 2; mapCtx.strokeStyle = "#fff"; mapCtx.stroke();
+    }
+    var target = QUESTS[stage].target;
+    npcs.forEach(function (n) {
+      if (n.id === target) {
+        mapCtx.strokeStyle = "#ffb340"; mapCtx.lineWidth = 3;
+        mapCtx.beginPath();
+        mapCtx.arc(mx(n.pos.x), mz(n.pos.z), 10 + Math.sin(t * 4) * 2.5, 0, Math.PI * 2);
+        mapCtx.stroke();
+      }
+    });
+    dot(granny.group.position.x, granny.group.position.z, "#c39bd8", 6);
+    dot(keung.group.position.x, keung.group.position.z, "#f2994a", 6);
+    // player with facing tick
+    var pp = player.group.position;
+    mapCtx.strokeStyle = "#fff"; mapCtx.lineWidth = 3;
+    mapCtx.beginPath();
+    mapCtx.moveTo(mx(pp.x), mz(pp.z));
+    mapCtx.lineTo(mx(pp.x + Math.sin(heading) * 1.6), mz(pp.z + Math.cos(heading) * 1.6));
+    mapCtx.stroke();
+    dot(pp.x, pp.z, "#1f7a8c", 7);
+  }
+
+  /* ---------- Main loop ---------- */
+  var clock = new THREE.Clock();
+  var mapTimer = 0;
+  function frame() {
+    requestAnimationFrame(frame);
+    try {
+      var dt = Math.min(clock.getDelta(), 0.05);
+      var t = clock.elapsedTime;
+      if (stepTimer > 0) stepTimer -= dt;
+
+      var pos = player.group.position;
+      var speed = 0;
+      if (started && !dialogue) {
+        var kv = keyboardVector();
+        var ix = kv.x, iz = kv.z, mag = kv.mag;
+        if (joy.mag > 0) { ix = joy.x; iz = joy.z; mag = joy.mag; }
+        if (mag > 0.01) {
+          var running = keys["shift"] || runToggle || joy.mag > 0.88;
+          speed = (running ? 6.2 : 3.3) * Math.max(mag, 0.55);
+          // input is screen-relative: forward = camera facing
+          var sinY = Math.sin(camYaw), cosY = Math.cos(camYaw);
+          // forward vector (sin, cos) in xz; right vector (cos, -sin)... derived below
+          var fx = sinY, fz = cosY;
+          var rx = -cosY, rz = sinY; // right = forward x up
+          var wx = fx * -iz + rx * ix;
+          var wz = fz * -iz + rz * ix;
+          var wl = Math.hypot(wx, wz) || 1;
+          wx /= wl; wz /= wl;
+          pos.x += wx * speed * dt;
+          pos.z += wz * speed * dt;
+          var targetHeading = Math.atan2(wx, wz);
+          var diff = targetHeading - heading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          heading += diff * Math.min(1, dt * 12);
+          player.group.rotation.y = heading;
+        }
+      }
+      collide(pos);
+      animatePerson(player, speed, dt, t);
+      // NPC idle sway
+      granny.group.position.y = WALK_Y + Math.sin(t * 1.6) * 0.012;
+      granny.head.rotation.y = Math.sin(t * 0.7) * 0.18;
+      keung.armR.rotation.x = dialogue && dialogue.npcId === "keung"
+        ? -0.5 + Math.sin(t * 3) * 0.15 : Math.sin(t * 1.2) * 0.06;
+      keung.head.rotation.y = Math.sin(t * 0.55 + 2) * 0.15;
+
+      // nearest NPC in talk range
+      nearNpc = null;
+      var best = 3.4;
+      npcs.forEach(function (n) {
+        var d = Math.hypot(pos.x - n.pos.x, pos.z - n.pos.z);
+        if (d < best) { best = d; nearNpc = n; }
+      });
+      if (started && !dialogue && nearNpc) {
+        talkBtn.textContent = "同" + nearNpc.name + "傾偈";
+        talkBtn.classList.add("show");
+      } else {
+        talkBtn.classList.remove("show");
+      }
+
+      // quest marker over target NPC
+      var targetId = QUESTS[stage].target;
+      if (targetId) {
+        var tn = targetId === "granny" ? granny : keung;
+        mark.visible = true;
+        mark.position.set(tn.group.position.x,
+          tn.group.position.y + 3.05 + (reducedMotion ? 0 : Math.sin(t * 3) * 0.12),
+          tn.group.position.z);
+      } else {
+        mark.visible = false;
+      }
+
+      // clouds drift
+      if (!reducedMotion) {
+        clouds.forEach(function (c) {
+          c.position.x += dt * 0.55;
+          if (c.position.x > 60) c.position.x = -60;
+        });
+      }
+
+      // camera follow
+      var cx = pos.x - Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+      var cz = pos.z - Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+      var cy = pos.y + 1.7 + Math.sin(camPitch) * camDist;
+      camera.position.set(cx, Math.max(cy, 1.2), cz);
+      camera.lookAt(pos.x, pos.y + 1.45, pos.z);
+
+      mapTimer -= dt;
+      if (mapTimer <= 0) { drawMinimap(t); mapTimer = 0.08; }
+
+      renderer.render(scene, camera);
+    } catch (err) {
+      showErr(err.message || String(err));
+    }
+  }
+  setStage(0);
+  frame();
+
+  window.addEventListener("resize", function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+</body>
+</html>
